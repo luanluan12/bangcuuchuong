@@ -1,8 +1,11 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+
+import '../../../core/widgets/common_app_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/widgets/game_motion.dart';
+import '../../../l10n/generated/app_localizations.dart';
 
 /// Two additive chains form a connected grid through their outer product.
 /// Every crossing therefore satisfies both its horizontal and vertical equation.
@@ -13,8 +16,8 @@ class MathCrossword {
   late final List<int> numbers;
   late final Set<int> blanks;
   late final List<int> tiles;
-  MathCrossword(this.level) {
-    final random = Random(8100 + level);
+  MathCrossword(this.level, {Random? random}) {
+    final rng = random ?? Random();
     final count = level <= 10 ? 3 : 5;
     final range = level <= 5
         ? 3
@@ -22,14 +25,14 @@ class MathCrossword {
             ? 5
             : 9;
     (List<int>, List<String>) chain() {
-      final a = 1 + random.nextInt(range);
-      final b = 1 + random.nextInt(range);
+      final a = 1 + rng.nextInt(range);
+      final b = 1 + rng.nextInt(range);
       final values = [a, b, a + b];
       final ops = ['+'];
       while (values.length < count) {
         final last = values.last;
-        final term = 1 + random.nextInt(range);
-        final subtract = level > 20 && last > term && random.nextBool();
+        final term = 1 + rng.nextInt(range);
+        final subtract = level > 20 && last > term && rng.nextBool();
         values.addAll([term, subtract ? last - term : last + term]);
         ops.add(subtract ? '−' : '+');
       }
@@ -46,14 +49,14 @@ class MathCrossword {
       for (final r in rows)
         for (final c in columns) r * c,
     ];
-    final order = List.generate(numbers.length, (i) => i)..shuffle(random);
+    final order = List.generate(numbers.length, (i) => i)..shuffle(rng);
     final fraction = level <= 10
         ? .35
         : level <= 30
             ? .42
             : .55;
     blanks = order.take(max(2, (numbers.length * fraction).round())).toSet();
-    tiles = [for (final i in blanks) numbers[i]]..shuffle(random);
+    tiles = [for (final i in blanks) numbers[i]]..shuffle(rng);
   }
   int get count => rows.length;
 
@@ -78,14 +81,15 @@ class MathCrossword {
 
 class CrosswordScreen extends StatefulWidget {
   final int initialLevel;
-  const CrosswordScreen({super.key, this.initialLevel = 1});
+  final int? randomSeed;
+  const CrosswordScreen({super.key, this.initialLevel = 1, this.randomSeed});
   @override
   State<CrosswordScreen> createState() => _CrosswordState();
 }
 
 class _CrosswordState extends State<CrosswordScreen> {
   static const accent = Color(0xff6551a8);
-  int level = 1, unlocked = 1, attempts = 9, hints = 3;
+  int level = 1, unlocked = 1, completed = 0, attempts = 9, hints = 3;
   late MathCrossword puzzle;
   late List<int?> values;
   late List<int?> placed;
@@ -93,6 +97,7 @@ class _CrosswordState extends State<CrosswordScreen> {
   int? selected;
   bool solved = false;
   String message = '';
+  late final Random random = Random(widget.randomSeed);
 
   @override
   void initState() {
@@ -104,13 +109,21 @@ class _CrosswordState extends State<CrosswordScreen> {
   Future<void> restore() async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
-    setState(() =>
-        unlocked = (prefs.getInt('crossword_unlocked') ?? 1).clamp(1, 50));
+    setState(() {
+      unlocked = (prefs.getInt('crossword_unlocked') ?? 1).clamp(1, 50);
+      completed = prefs.getInt('crossword_completed') ?? unlocked - 1;
+      final next = min(50, completed + 1);
+      if (level < next && !solved) load(next);
+    });
   }
 
   void load(int next) {
     level = next;
-    puzzle = MathCrossword(next);
+    final previous = _lastNumbers;
+    do {
+      puzzle = MathCrossword(next, random: random);
+    } while (previous != null && _sameNumbers(previous, puzzle.numbers));
+    _lastNumbers = List.of(puzzle.numbers);
     values = [
       for (int i = 0; i < puzzle.numbers.length; i++)
         if (puzzle.blanks.contains(i)) null else puzzle.numbers[i],
@@ -122,6 +135,15 @@ class _CrosswordState extends State<CrosswordScreen> {
     solved = false;
     message = '';
     history.clear();
+  }
+
+  List<int>? _lastNumbers;
+  bool _sameNumbers(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   void assign(int tile, [int? target]) {
@@ -193,65 +215,71 @@ class _CrosswordState extends State<CrosswordScreen> {
       values[i] = available.value;
       selected = i;
       hints--;
-      message = 'Đã gợi ý một ô.';
+      message = L10n.of(context)!.crosswordHintUsed;
     });
     if (!values.contains(null)) check();
   }
 
   Future<void> check() async {
     if (values.contains(null)) {
-      setState(() => message = 'Hãy điền tất cả ô màu tím.');
+      setState(() => message = L10n.of(context)!.fillPurpleCells);
       return;
     }
     if (!puzzle.valid(values)) {
       setState(() {
         attempts--;
         message = attempts == 0
-            ? 'Hết lượt. Hãy thử lại màn này.'
-            : 'Có phép tính chưa đúng. Chạm ô đã điền để lấy số ra và sửa.';
+            ? L10n.of(context)!.crosswordNoAttempts
+            : L10n.of(context)!.crosswordEquationIncorrect;
       });
       return;
     }
     final next = min(50, level + 1);
     setState(() {
       solved = true;
-      message = 'Xuất sắc! Mọi phép tính đều đúng.';
+      completed = max(completed, level);
+      message = L10n.of(context)!.crosswordAllCorrect;
       unlocked = max(unlocked, next);
     });
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('crossword_unlocked', unlocked);
+    await prefs.setInt('crossword_completed', completed);
   }
 
   Future<void> showPath() async {
     final next = await Navigator.of(context).push<int>(MaterialPageRoute(
-      builder: (_) => _LevelPath(unlocked: unlocked, current: level),
+      builder: (_) =>
+          _LevelPath(unlocked: unlocked, current: level, completed: completed),
     ));
-    if (next != null && mounted) setState(() => load(next));
+    if (next != null && mounted && completed < 50) {
+      setState(() => load(max(next, completed + 1)));
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
+        appBar: const CommonAppBar(),
         backgroundColor: const Color(0xffedf4fb),
         body: SafeArea(
             child: Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
+                  constraints: const BoxConstraints(maxWidth: 760),
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Align(
-                              alignment: Alignment.centerLeft,
-                              child: BounceBackButton()),
                           const SizedBox(height: 8),
                           Row(children: [
                             Expanded(
                                 child: _pill(
-                                    'Cấp $level / 50', Icons.flag_rounded)),
+                                    L10n.of(context)!
+                                        .levelCount('$level', '50'),
+                                    Icons.flag_rounded)),
                             const SizedBox(width: 8),
-                            _pill('$attempts lượt', Icons.favorite_rounded),
+                            _pill(L10n.of(context)!.attemptCount('$attempts'),
+                                Icons.favorite_rounded),
                             const SizedBox(width: 8),
                             _pill(
                                 '${values.where((v) => v != null).length - (values.length - puzzle.blanks.length)}/${puzzle.blanks.length}',
@@ -264,16 +292,19 @@ class _CrosswordState extends State<CrosswordScreen> {
                               alignment: WrapAlignment.center,
                               children: [
                                 for (int t = 0; t < puzzle.tiles.length; t++)
-                                  _tile(t)
+                                  if (!placed.contains(t)) _tile(t)
                               ]),
                           const SizedBox(height: 16),
                           Stack(clipBehavior: Clip.none, children: [
                             Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.all(14),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 22),
                               decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(24),
+                                  color: const Color(0xfffbfdff),
+                                  border: Border.all(
+                                      color: const Color(0xffd8e5f2)),
+                                  borderRadius: BorderRadius.circular(28),
                                   boxShadow: [
                                     BoxShadow(
                                         color: accent.withValues(alpha: .09),
@@ -282,7 +313,7 @@ class _CrosswordState extends State<CrosswordScreen> {
                                   ]),
                               child: LayoutBuilder(builder: (context, c) {
                                 final side = min(
-                                    48.0, c.maxWidth / (puzzle.count * 2 - 1));
+                                    80.0, c.maxWidth / (puzzle.count * 2 - 1));
                                 final width = puzzle.count * 2 - 1;
                                 return Column(
                                     mainAxisSize: MainAxisSize.min,
@@ -300,19 +331,52 @@ class _CrosswordState extends State<CrosswordScreen> {
                             ),
                             CompletionCelebration(active: solved),
                           ]),
-                          const SizedBox(height: 12),
-                          const Text(
-                              'Kéo số vào ô tím. Chạm ô đã điền để lấy số ra và sửa.',
-                              style: TextStyle(color: Color(0xff495d78))),
                           const SizedBox(height: 14),
-                          const SizedBox(height: 14),
-                          if (message.isNotEmpty)
+                          if (message.isNotEmpty && !solved)
                             Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: Text(message,
                                     style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.normal,
                                         color: accent))),
+                          if (solved)
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: const Color(0xffe2f4eb),
+                                borderRadius: BorderRadius.circular(22),
+                                border:
+                                    Border.all(color: const Color(0xffb4dfc8)),
+                              ),
+                              child: Row(children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xffc2ead5),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.emoji_events_rounded,
+                                      color: Color(0xff237c58), size: 26),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                    child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(L10n.of(context)!.completed,
+                                        style: TextStyle(
+                                            color: Color(0xff205d47),
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.normal)),
+                                    Text(message,
+                                        style: const TextStyle(
+                                            color: Color(0xff416f5c))),
+                                  ],
+                                )),
+                              ]),
+                            ),
+                          if (solved) const SizedBox(height: 12),
                           if (solved || attempts == 0)
                             FilledButton.icon(
                               onPressed: solved
@@ -325,9 +389,9 @@ class _CrosswordState extends State<CrosswordScreen> {
                                   : Icons.refresh_rounded),
                               label: Text(solved
                                   ? (level < 50
-                                      ? 'Cấp tiếp theo'
-                                      : 'Xem lộ trình')
-                                  : 'Chơi lại'),
+                                      ? L10n.of(context)!.nextLevel
+                                      : L10n.of(context)!.viewPath)
+                                  : L10n.of(context)!.playAgain),
                             ),
                         ]),
                   ),
@@ -346,7 +410,7 @@ class _CrosswordState extends State<CrosswordScreen> {
               style: const TextStyle(
                   color: Colors.white,
                   fontSize: 19,
-                  fontWeight: FontWeight.w900)),
+                  fontWeight: FontWeight.normal)),
         );
     if (unavailable)
       return face(placed.contains(tile)
@@ -369,14 +433,16 @@ class _CrosswordState extends State<CrosswordScreen> {
   Widget _pill(String text, IconData icon) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
-            color: Colors.white, borderRadius: BorderRadius.circular(22)),
+            color: const Color(0xfff8fbff),
+            border: Border.all(color: const Color(0xffd8e5f2)),
+            borderRadius: BorderRadius.circular(22)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, color: accent, size: 18),
           const SizedBox(width: 4),
           Flexible(
               child: Text(text,
                   style: const TextStyle(
-                      fontWeight: FontWeight.w800, fontSize: 13))),
+                      fontWeight: FontWeight.normal, fontSize: 13))),
         ]),
       );
 
@@ -426,9 +492,9 @@ class _CrosswordState extends State<CrosswordScreen> {
                                       : index != null
                                           ? const Color(0xffe3f2f0)
                                           : const Color(0xfff2f5fa),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(12),
                           child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(12),
                             onTap: editable && !solved && attempts > 0
                                 ? () => removeTile(index!)
                                 : null,
@@ -438,7 +504,7 @@ class _CrosswordState extends State<CrosswordScreen> {
                                     child: Text(label!,
                                         style: TextStyle(
                                             fontSize: 18,
-                                            fontWeight: FontWeight.w900,
+                                            fontWeight: FontWeight.normal,
                                             color: editable
                                                 ? accent
                                                 : const Color(0xff254460))))),
@@ -455,7 +521,7 @@ class CrosswordLevelsScreen extends StatefulWidget {
 }
 
 class _CrosswordLevelsState extends State<CrosswordLevelsScreen> {
-  int unlocked = 1, current = 1;
+  int unlocked = 1, current = 1, completed = 0;
   @override
   void initState() {
     super.initState();
@@ -464,12 +530,32 @@ class _CrosswordLevelsState extends State<CrosswordLevelsScreen> {
 
   Future<void> refresh() async {
     final prefs = await SharedPreferences.getInstance();
-    if (mounted)
-      setState(() =>
-          unlocked = (prefs.getInt('crossword_unlocked') ?? 1).clamp(1, 50));
+    if (mounted) {
+      setState(() {
+        unlocked = (prefs.getInt('crossword_unlocked') ?? 1).clamp(1, 50);
+        completed = prefs.getInt('crossword_completed') ?? unlocked - 1;
+        current = min(50, completed + 1);
+      });
+    }
   }
 
   Future<void> open(int level) async {
+    if (completed >= 50) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(L10n.of(context)!.levelsCompleteTitle),
+          content: Text(L10n.of(context)!.levelsCompleteBody),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(L10n.of(context)!.close)),
+          ],
+        ),
+      );
+      return;
+    }
+    level = max(level, completed + 1);
     current = level;
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => CrosswordScreen(initialLevel: level),
@@ -478,15 +564,22 @@ class _CrosswordLevelsState extends State<CrosswordLevelsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _LevelPath(unlocked: unlocked, current: current, onSelect: open);
+  Widget build(BuildContext context) => _LevelPath(
+      unlocked: unlocked,
+      current: current,
+      completed: completed,
+      onSelect: open);
 }
 
 class _LevelPath extends StatefulWidget {
   final int unlocked, current;
+  final int completed;
   final ValueChanged<int>? onSelect;
   const _LevelPath(
-      {required this.unlocked, required this.current, this.onSelect});
+      {required this.unlocked,
+      required this.current,
+      this.completed = 0,
+      this.onSelect});
   @override
   State<_LevelPath> createState() => _LevelPathState();
 }
@@ -549,7 +642,7 @@ class _LevelPathState extends State<_LevelPath> {
                         height: 78,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: i < widget.unlocked
+                          onTap: i < widget.unlocked && i + 1 > widget.completed
                               ? () => setState(() => selected = i + 1)
                               : null,
                           child: Column(children: [
@@ -595,7 +688,7 @@ class _LevelPathState extends State<_LevelPath> {
                                   style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 21,
-                                      fontWeight: FontWeight.w900,
+                                      fontWeight: FontWeight.normal,
                                       shadows: [
                                         Shadow(
                                             color: Color(0x66000000),
@@ -623,32 +716,7 @@ class _LevelPathState extends State<_LevelPath> {
                 ),
               )),
               Positioned(
-                  top: 12,
-                  left: 12,
-                  right: 12,
-                  child: SizedBox(
-                    height: 48,
-                    child: Stack(alignment: Alignment.center, children: [
-                      Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 9),
-                          decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(28),
-                              boxShadow: const [
-                                BoxShadow(
-                                    color: Color(0x22000000),
-                                    blurRadius: 6,
-                                    offset: Offset(0, 3))
-                              ]),
-                          child: const Text('Giải Toán Ô Chữ',
-                              style: TextStyle(
-                                  fontSize: 18, fontWeight: FontWeight.w800))),
-                      const Align(
-                          alignment: Alignment.centerLeft,
-                          child: BounceBackButton()),
-                    ]),
-                  )),
+                  top: 12, left: 12, right: 12, child: const CommonHeader()),
               Positioned(
                   left: 26,
                   right: 26,
@@ -694,11 +762,13 @@ class _LevelPathState extends State<_LevelPath> {
                                       const Icon(Icons.play_arrow_rounded,
                                           color: Colors.white, size: 28),
                                       const SizedBox(width: 8),
-                                      Text('CHƠI VÒNG $selected',
+                                      Text(
+                                          L10n.of(context)!
+                                              .playLevel('$selected'),
                                           style: const TextStyle(
                                               color: Colors.white,
                                               fontSize: 19,
-                                              fontWeight: FontWeight.w900,
+                                              fontWeight: FontWeight.normal,
                                               letterSpacing: 1)),
                                     ])),
                           ),
@@ -734,7 +804,7 @@ class _RoadPainter extends CustomPainter {
               style: TextStyle(
                   fontFamily: 'Nunito',
                   fontSize: 23 + i % 4 * 5.0,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.normal,
                   color: const Color(0xff65b9a9).withValues(alpha: .20))),
           textDirection: TextDirection.ltr)
         ..layout();

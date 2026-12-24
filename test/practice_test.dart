@@ -36,8 +36,10 @@ void main() {
     final bloc = PracticeBloc(ProblemGenerator(Random(1)), repository);
     bloc.add(StartPractice(Operation.multiply, 10, table: 7));
     await bloc.stream.firstWhere((s) => s.current != null);
+    expect(bloc.state.problems.every((p) => p.missing == MissingPart.answer),
+        isTrue);
     for (var i = 0; i < 10; i++) {
-      final answer = bloc.state.current!.answer;
+      final answer = bloc.state.current!.response;
       final next = bloc.stream.firstWhere((s) => s.index == i + 1);
       bloc.add(SubmitAnswer(answer));
       await next;
@@ -45,6 +47,18 @@ void main() {
     expect(bloc.state.finished, isTrue);
     expect(bloc.state.correct, 10);
     expect(repository.results.single.correct, 10);
+    await bloc.close();
+  });
+
+  test('multiplication assessment includes missing factors and divisors',
+      () async {
+    final bloc = PracticeBloc(ProblemGenerator(Random(1)), MemoryRepository());
+    bloc.add(StartPractice(Operation.multiply, 10, table: 7, assessment: true));
+    await bloc.stream.firstWhere((s) => s.current != null);
+    expect(bloc.state.problems.map((p) => p.missing).toSet(),
+        containsAll(MissingPart.values));
+    expect(bloc.state.problems[1].question, contains('□'));
+    expect(bloc.state.problems[3].question, contains('÷ □'));
     await bloc.close();
   });
 }

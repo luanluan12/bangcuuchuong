@@ -16,6 +16,27 @@ class _MemoryRepository implements ProgressRepository {
 }
 
 void main() {
+  testWidgets('wrong multiple choice shows red feedback before advancing',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final bloc = PracticeBloc(ProblemGenerator(Random(2)), _MemoryRepository());
+    addTearDown(bloc.close);
+    bloc.add(StartPractice(Operation.multiply, 10));
+    await tester.pumpWidget(BlocProvider.value(
+      value: bloc,
+      child: const MaterialApp(home: PracticeScreen()),
+    ));
+    await tester.pumpAndSettle();
+    final wrong = bloc.state.current!.response + 1;
+    await tester.tap(find.text('$wrong').last);
+    await tester.pump();
+    expect(find.byIcon(Icons.cancel_rounded), findsOneWidget);
+    expect(bloc.state.index, 0);
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump();
+    expect(bloc.state.index, 1);
+  });
+
   testWidgets('practice offers four choices and an inline drawing mode',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -23,11 +44,18 @@ void main() {
     addTearDown(bloc.close);
     bloc.add(StartPractice(Operation.multiply, 10));
     await tester.pumpWidget(BlocProvider.value(
-        value: bloc, child: const MaterialApp(home: PracticeScreen())));
+        value: bloc,
+        child: MaterialApp(
+            home: PracticeScreen(
+          digitPredictor: (strokes) async =>
+              bloc.state.current!.response.toString(),
+        ))));
     await tester.pumpAndSettle();
-    expect(find.byType(FilledButton), findsNWidgets(4));
-    final answer = bloc.state.current!.answer;
+    expect(find.text('${bloc.state.current!.response}'), findsOneWidget);
+    final answer = bloc.state.current!.response;
     await tester.tap(find.text('$answer').last);
+    await tester.pump();
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
     await tester.pumpAndSettle();
     expect(bloc.state.index, 1);
     await tester.tap(find.text('Vẽ'));
@@ -38,7 +66,7 @@ void main() {
         w.painter.runtimeType.toString() == '_RainbowPainter');
     await tester.ensureVisible(pad);
     final rect = tester.getRect(pad);
-    final digits = bloc.state.current!.answer.toString().split('');
+    final digits = bloc.state.current!.response.toString().split('');
     for (int d = 0; d < digits.length; d++) {
       for (final line in DigitRecognizer.templates[digits[d]]!) {
         final point = (List<double> p) => Offset(

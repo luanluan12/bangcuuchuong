@@ -23,6 +23,6 @@ class PreferencesRepository implements ProgressRepository {
     final entries = preferences.getStringList(key) ?? [];
     entries.insert(0, jsonEncode(result.toJson()));
     final ok = await preferences.setStringList(key, entries.take(200).toList());
-    if (!ok) throw StateError('Không lưu được kết quả');
+    if (!ok) throw StateError('history_save_failed');
   }
 }

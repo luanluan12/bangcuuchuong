@@ -5,6 +5,29 @@ import 'package:math_sprint/features/practice/presentation/answer_field.dart';
 import 'package:math_sprint/features/practice/presentation/number_drawing_pad.dart';
 
 void main() {
+  test('recognizes a narrow handwritten three with a leftward middle', () {
+    final three = [
+      const Offset(4, 10),
+      const Offset(13, 3),
+      const Offset(22, 2),
+      const Offset(32, 7),
+      const Offset(37, 16),
+      const Offset(35, 26),
+      const Offset(27, 33),
+      const Offset(7, 39),
+      const Offset(23, 39),
+      const Offset(36, 44),
+      const Offset(44, 53),
+      const Offset(47, 68),
+      const Offset(45, 81),
+      const Offset(38, 88),
+      const Offset(24, 89),
+      const Offset(20, 79),
+    ];
+    expect(DigitRecognizer.recognize([three]), '3');
+    expect(DigitRecognizer.recognize([three.reversed.toList()]), '3');
+  });
+
   test('zero and eight survive small changes in size and stroke noise', () {
     final random = math.Random(42);
     for (final digit in ['0', '8']) {

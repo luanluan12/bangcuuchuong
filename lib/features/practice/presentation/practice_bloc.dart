@@ -11,7 +11,9 @@ class StartPractice extends PracticeEvent {
   final int limit;
   final int? table;
   final bool daily;
-  StartPractice(this.operation, this.limit, {this.table, this.daily = false});
+  final bool assessment;
+  StartPractice(this.operation, this.limit,
+      {this.table, this.daily = false, this.assessment = false});
 }
 
 class SubmitAnswer extends PracticeEvent {
@@ -55,7 +57,7 @@ class PracticeBloc extends Bloc<PracticeEvent, PracticeState> {
       final now = DateTime.now();
       final dailyRandom = Random(now.year * 10000 + now.month * 100 + now.day);
       final dailyGenerator = ProblemGenerator(dailyRandom);
-      final problems = List.generate(10, (_) {
+      final generated = List.generate(10, (_) {
         if (event.daily) {
           final op =
               Operation.values[dailyRandom.nextInt(Operation.values.length)];
@@ -73,6 +75,20 @@ class PracticeBloc extends Bloc<PracticeEvent, PracticeState> {
         }
         return generator.generate(event.operation, event.limit);
       });
+      final problems = [
+        for (int i = 0; i < generated.length; i++)
+          if (event.assessment &&
+              !event.daily &&
+              event.operation == Operation.multiply)
+            generated[i].withMissing(switch (i % 5) {
+              1 => MissingPart.leftFactor,
+              2 => MissingPart.rightFactor,
+              3 => MissingPart.divisor,
+              _ => MissingPart.answer,
+            })
+          else
+            generated[i],
+      ];
       emit(
         PracticeState(
           problems: problems,
@@ -86,7 +102,7 @@ class PracticeBloc extends Bloc<PracticeEvent, PracticeState> {
     on<SubmitAnswer>((event, emit) async {
       final s = state;
       if (s.current == null || s.finished || _saving) return;
-      final right = event.answer == s.current!.answer;
+      final right = event.answer == s.current!.response;
       final next = s.index + 1;
       final score = s.correct + (right ? 1 : 0);
       final done = next == s.problems.length;
@@ -106,7 +122,7 @@ class PracticeBloc extends Bloc<PracticeEvent, PracticeState> {
             ),
           );
         } catch (_) {
-          warning = 'Không lưu được lịch sử trên thiết bị.';
+          warning = 'history_save_failed';
         } finally {
           _saving = false;
         }

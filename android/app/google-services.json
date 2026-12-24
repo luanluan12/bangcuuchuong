@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "947499647976",
+    "project_id": "bangcuuchuong-17cdb",
+    "storage_bucket": "bangcuuchuong-17cdb.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:947499647976:android:d1de4f209567a6ad91da5d",
+        "android_client_info": {
+          "package_name": "com.example.math_sprint"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB6yQ0--qVjzMuokgcugYtfHOzPAUz5I6M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

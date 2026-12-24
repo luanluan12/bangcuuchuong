@@ -2,26 +2,37 @@ import 'dart:math';
 
 enum Operation { add, subtract, multiply, divide }
 
+enum MissingPart { answer, leftFactor, rightFactor, divisor }
+
 extension OperationLabel on Operation {
-  String get label => switch (this) {
-    Operation.add => 'Cộng',
-    Operation.subtract => 'Trừ',
-    Operation.multiply => 'Nhân',
-    Operation.divide => 'Chia',
-  };
   String get symbol => switch (this) {
-    Operation.add => '+',
-    Operation.subtract => '−',
-    Operation.multiply => '×',
-    Operation.divide => '÷',
-  };
+        Operation.add => '+',
+        Operation.subtract => '−',
+        Operation.multiply => '×',
+        Operation.divide => '÷',
+      };
 }
 
 class Problem {
   final int left, right, answer;
   final Operation operation;
-  const Problem(this.left, this.right, this.answer, this.operation);
+  final MissingPart missing;
+  const Problem(this.left, this.right, this.answer, this.operation,
+      {this.missing = MissingPart.answer});
   String get text => '$left ${operation.symbol} $right';
+  int get response => switch (missing) {
+        MissingPart.answer => answer,
+        MissingPart.leftFactor || MissingPart.divisor => left,
+        MissingPart.rightFactor => right,
+      };
+  String get question => switch (missing) {
+        MissingPart.answer => '$text = ?',
+        MissingPart.leftFactor => '□ × $right = $answer',
+        MissingPart.rightFactor => '$left × □ = $answer',
+        MissingPart.divisor => '$answer ÷ □ = $right',
+      };
+  Problem withMissing(MissingPart part) =>
+      Problem(left, right, answer, operation, missing: part);
 }
 
 class SessionResult {
@@ -40,23 +51,23 @@ class SessionResult {
     this.operation,
   });
   Map<String, dynamic> toJson() => {
-    'correct': correct,
-    'total': total,
-    'seconds': seconds,
-    'date': date.toIso8601String(),
-    'daily': daily,
-    'table': table,
-    'operation': operation,
-  };
+        'correct': correct,
+        'total': total,
+        'seconds': seconds,
+        'date': date.toIso8601String(),
+        'daily': daily,
+        'table': table,
+        'operation': operation,
+      };
   factory SessionResult.fromJson(Map<String, dynamic> json) => SessionResult(
-    json['correct'] as int,
-    json['total'] as int,
-    json['seconds'] as int,
-    DateTime.parse(json['date'] as String),
-    daily: json['daily'] as bool? ?? false,
-    table: json['table'] as int?,
-    operation: json['operation'] as String?,
-  );
+        json['correct'] as int,
+        json['total'] as int,
+        json['seconds'] as int,
+        DateTime.parse(json['date'] as String),
+        daily: json['daily'] as bool? ?? false,
+        table: json['table'] as int?,
+        operation: json['operation'] as String?,
+      );
 }
 
 abstract interface class ProgressRepository {

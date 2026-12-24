@@ -1,18 +1,21 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../../../l10n/generated/app_localizations.dart';
+
 import 'package:flutter/services.dart';
+import '../../../core/recognition/digit_model.dart';
 
 /// A keyboard field with an optional local, template-based handwriting pad.
 class AnswerField extends StatelessWidget {
   final TextEditingController controller;
-  final String label;
+  final String? label;
   final VoidCallback? onSubmitted;
   final int? maxLength;
   const AnswerField({
     super.key,
     required this.controller,
-    this.label = 'Đáp án',
+    this.label,
     this.onSubmitted,
     this.maxLength,
   });
@@ -40,10 +43,10 @@ class AnswerField extends StatelessWidget {
         ],
         onSubmitted: (_) => onSubmitted?.call(),
         decoration: InputDecoration(
-          labelText: label,
+          labelText: label ?? L10n.of(context)!.answerLabel,
           border: const OutlineInputBorder(),
           suffixIcon: IconButton(
-            tooltip: 'Viết số bằng tay',
+            tooltip: L10n.of(context)!.writeNumberManually,
             icon: const Icon(Icons.draw_rounded),
             onPressed: () => draw(context),
           ),
@@ -66,13 +69,13 @@ class _DrawingState extends State<_DrawingDialog> {
     if (strokes.isEmpty) return;
     final result = DigitRecognizer.recognize(strokes);
     if (result == null) {
-      setState(() => hint = 'Hãy viết một chữ số lớn hơn.');
+      setState(() => hint = L10n.of(context)!.drawDigitLarger);
       return;
     }
     setState(() {
       digits.add(result);
       strokes.clear();
-      hint = 'Đã nhận $result. Bạn có thể sửa bên dưới.';
+      hint = L10n.of(context)!.recognizedDigitEditable(result);
     });
   }
 
@@ -84,7 +87,7 @@ class _DrawingState extends State<_DrawingDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Viết đáp án'),
+        title: Text(L10n.of(context)!.writeAnswer),
         content: SizedBox(
           width: 300,
           child: SingleChildScrollView(
@@ -92,7 +95,7 @@ class _DrawingState extends State<_DrawingDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Viết từng chữ số trong ô, rồi chọn Thêm số.'),
+                Text(L10n.of(context)!.drawingInstruction),
                 const SizedBox(height: 10),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(16),
@@ -148,12 +151,12 @@ class _DrawingState extends State<_DrawingDialog> {
                         strokes.clear();
                         hint = '';
                       }),
-                      child: const Text('Xóa nét'),
+                      child: Text(L10n.of(context)!.clearDrawing),
                     ),
                     const Spacer(),
                     FilledButton.tonal(
                       onPressed: addDigit,
-                      child: const Text('Thêm số'),
+                      child: Text(L10n.of(context)!.addDigit),
                     ),
                   ],
                 ),
@@ -164,9 +167,10 @@ class _DrawingState extends State<_DrawingDialog> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Hủy'),
+            child: Text(L10n.of(context)!.cancel),
           ),
-          FilledButton(onPressed: finish, child: const Text('Dùng đáp án')),
+          FilledButton(
+              onPressed: finish, child: Text(L10n.of(context)!.useAnswer)),
         ],
       );
 }
@@ -402,6 +406,46 @@ class DigitRecognizer {
         ]
       ],
     ],
+    '3': [
+      [
+        [
+          [0, .12],
+          [.22, .02],
+          [.48, 0],
+          [.72, .06],
+          [.84, .18],
+          [.81, .32],
+          [.62, .41],
+          [.12, .46],
+          [.45, .46],
+          [.75, .51],
+          [.93, .62],
+          [1, .80],
+          [.94, .94],
+          [.73, 1],
+          [.40, .99],
+          [.29, .88],
+        ]
+      ],
+      [
+        [
+          [0, .10],
+          [.35, 0],
+          [.72, .04],
+          [.95, .18],
+          [.92, .32],
+          [.68, .43],
+          [.35, .49],
+          [.69, .49],
+          [.93, .60],
+          [1, .78],
+          [.91, .93],
+          [.63, 1],
+          [.26, .98],
+          [0, .88],
+        ]
+      ],
+    ],
     '4': [
       [
         [
@@ -626,6 +670,10 @@ class DigitRecognizer {
     if (scores.first.value > 4.8 ||
         scores[1].value - scores.first.value < .35) {
       return null;
+    }
+    if (scores.first.key == '6' && isOpenSixStroke(strokes)) return null;
+    if (scores.first.key == '6' || scores.first.key == '9') {
+      return sixOrNineFromLoop(strokes) ?? scores.first.key;
     }
     return scores.first.key;
   }
